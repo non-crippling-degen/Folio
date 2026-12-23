@@ -1,5 +1,6 @@
-import AVFoundation
 // SPDX-License-Identifier: GPL-3.0-or-later
+import AVFoundation
+import FolioCore
 import MetalKit
 
 final class Metal {

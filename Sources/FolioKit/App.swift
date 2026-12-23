@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import AppKit
+import FolioCore
 import GameController
 import SwiftUI
 
@@ -447,7 +448,9 @@ final class GameWindow: NSWindow {
   override var canBecomeKey: Bool { true }
   override var canBecomeMain: Bool { true }
 }
-let application = NSApplication.shared
-application.setActivationPolicy(.regular)
-application.delegate = app
-application.run()
+public func runFolio() {
+  let application = NSApplication.shared
+  application.setActivationPolicy(.regular)
+  application.delegate = app
+  application.run()
+}

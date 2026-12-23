@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "Bridge.cpp"
+#include "../Sources/FolioCore/Host.cpp"
 #include <cassert>
 int main() {
   for (int system = 0; system < 2; system++) {

@@ -1,5 +1,6 @@
-import GameController
 // SPDX-License-Identifier: GPL-3.0-or-later
+import FolioCore
+import GameController
 import SwiftUI
 
 let coreURL = support.appendingPathComponent("azahar_libretro.dylib")

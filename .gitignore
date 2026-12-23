@@ -1,25 +1,61 @@
+# Build output
 .build/
+.swiftpm/
+DerivedData/
 *.app/
 *.zip
-*.dylib
+*.dmg
+*.pkg
 *.o
 *.a
 *.dSYM/
-.DS_Store
+*.xcodeproj/
 xcuserdata/
+.DS_Store
+
+# Downloaded or locally built emulator cores
+*.dylib
+
+# Games
 *.nds
+*.dsi
+*.ids
+*.srl
+*.gba
 *.3ds
 *.3dsx
 *.cci
 *.cxi
 *.cia
+*.app
 *.zcci
 *.zcxi
+*.7z
+*.rar
+
+# Saves and states
 *.sav
 *.srm
+*.dsv
 *.state*
+*.mln
+
+# BIOS, firmware, NAND and keys
 *.bin
+*.rom
 *.keys
+*.pem
+*.p12
+aes_keys.txt
+seeddb*
+
+# Cover caches
 *.box
 *.custom
+
+# Personal configuration and secrets
 .env*
+*.local
+.vscode/
+.idea/
+*.mobileprovision

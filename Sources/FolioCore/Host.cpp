@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-#include "Bridge.h"
+#include "FolioCore.h"
 #include "vendor/libretro.h"
 #include <atomic>
 #include <cstdio>

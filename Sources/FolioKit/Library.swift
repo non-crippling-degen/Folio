@@ -1,6 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 import CryptoKit
 import GameController
-// SPDX-License-Identifier: GPL-3.0-or-later
 import SwiftUI
 
 let lime = Color(red: 0.81, green: 0.98, blue: 0.34)
