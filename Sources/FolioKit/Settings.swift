@@ -3,7 +3,6 @@ import FolioCore
 import GameController
 import SwiftUI
 
-let coreURL = support.appendingPathComponent("azahar_libretro.dylib")
 let coreSource = "https://buildbot.libretro.com/nightly/apple/osx/arm64/latest/"
 enum InstallError: LocalizedError {
   case failed
@@ -26,19 +25,20 @@ func process(_ path: String, _ args: [String], to file: URL? = nil) throws {
   p.waitUntilExit()
   if p.terminationStatus != 0 { throw InstallError.failed }
 }
-func installCore(_ dest: URL) async throws {
+func installCore(_ core: CoreProfile) async throws {
   let (zip, response) = try await URLSession.shared.download(
-    from: URL(string: coreSource + dest.lastPathComponent + ".zip")!)
+    from: URL(string: coreSource + core.file + ".zip")!)
   defer { try? files.removeItem(at: zip) }
   guard let r = response as? HTTPURLResponse, r.statusCode == 200,
     r.url?.host == "buildbot.libretro.com", r.url?.scheme == "https"
   else { throw InstallError.failed }
-  let tmp = support.appendingPathComponent(UUID().uuidString)
+  let tmp = Paths.cores.appendingPathComponent(UUID().uuidString)
   defer { try? files.removeItem(at: tmp) }
-  try process("/usr/bin/unzip", ["-p", zip.path, dest.lastPathComponent], to: tmp)
+  try process("/usr/bin/unzip", ["-p", zip.path, core.file], to: tmp)
   try process("/usr/bin/lipo", ["-verify_arch", "arm64", tmp.path])
   try process("/usr/bin/codesign", ["--force", "--sign", "-", tmp.path])
-  try files.moveItem(at: tmp, to: dest)
+  try? files.removeItem(at: core.url)
+  try files.moveItem(at: tmp, to: core.url)
 }
 struct PadDrawing: View {
   let pressed: Set<Int>
@@ -102,8 +102,8 @@ struct SettingsView: View {
   @AppStorage("tile") var tile = 158.0
   @ViewState var tab = 0
   @ViewState var installing = false
-  @ViewState var next = dsURL
-  @ViewState var installed = Set([coreURL, dsURL].filter { files.fileExists(atPath: $0.path) })
+  @ViewState var next = System.ds
+  @ViewState var installed = Set(System.allCases.filter { $0.core.isInstalled })
   @ViewState var message = ""
   @ViewState var confirm = false
   var body: some View {
@@ -138,18 +138,18 @@ struct SettingsView: View {
             ).foregroundStyle(.secondary)
             Divider()
             Text("Libretro cores").font(.title2.bold())
-            ForEach([dsURL, coreURL], id: \.self) { url in
+            ForEach(System.allCases, id: \.self) { system in
               HStack {
                 VStack(alignment: .leading) {
-                  Text(url == dsURL ? "melonDS DS" : "Azahar").bold()
-                  Text(url == dsURL ? "Nintendo DS" : "Nintendo 3DS").foregroundStyle(.secondary)
+                  Text(system.core.name).bold()
+                  Text(system.name).foregroundStyle(.secondary)
                 }
                 Spacer()
-                if installed.contains(url) {
+                if installed.contains(system) {
                   Label("Installed", systemImage: "checkmark.circle").foregroundStyle(lime)
                 } else {
-                  Button(installing && next == url ? "Downloading…" : "Install…") {
-                    next = url
+                  Button(installing && next == system ? "Downloading…" : "Install…") {
+                    next = system
                     confirm = true
                   }.disabled(installing)
                 }
@@ -157,7 +157,7 @@ struct SettingsView: View {
             }
             Text(message).foregroundStyle(.secondary)
               .alert(
-                "Install " + (next == dsURL ? "melonDS DS" : "Azahar") + " from Libretro?",
+                "Install " + next.core.name + " from Libretro?",
                 isPresented: $confirm
               ) {
                 Button("Cancel", role: .cancel) {}
@@ -166,7 +166,7 @@ struct SettingsView: View {
                   message = ""
                   Task {
                     do {
-                      try await installCore(next)
+                      try await installCore(next.core)
                       installed.insert(next)
                     } catch { message = error.localizedDescription }
                     installing = false
@@ -225,7 +225,7 @@ struct SettingsView: View {
     }
   }
 }
-extension App {
+extension AppDelegate {
   func poll() {
     let controller = GCController.controllers().first(where: { $0.extendedGamepad != nil })
     let name = controller?.vendorName ?? controller?.productCategory ?? "No controller"
@@ -259,11 +259,11 @@ extension App {
         if y > 0.55 { down.insert(6) }
         if y < -0.55 { down.insert(7) }
       }
-      sticks(
+      folioSetSticks(
         Int32(x * 32767), Int32(-y * 32767), Int32(pad.rightThumbstick.xAxis.value * 32767),
         Int32(-pad.rightThumbstick.yAxis.value * 32767))
     } else {
-      sticks(0, 0, 0, 0)
+      folioSetSticks(0, 0, 0, 0)
     }
     let hit = down.subtracting(m.active)
     if m.active != down { m.active = down }
@@ -293,12 +293,14 @@ extension App {
         }
       }
     }
+    // Libretro joypad bit for each entry of `inputs`.
+    let bits = [8, 0, 2, 3, 7, 6, 4, 5, 11, 10, 9, 1, 12, 13]
     var mask: UInt32 = 0
     if settingsWindow?.isKeyWindow != true {
       for i in inputs.indices where down.contains(m.mapping[i]) || keyboard.contains(i) {
-        mask |= 1 << i
+        mask |= 1 << bits[i]
       }
     }
-    coreKeys(mask)
+    folioSetButtons(mask)
   }
 }

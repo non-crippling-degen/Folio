@@ -5,17 +5,16 @@ import SwiftUI
 
 let lime = Color(red: 0.81, green: 0.98, blue: 0.34)
 let ink = Color(red: 0.081, green: 0.09, blue: 0.11)
-let prefs = UserDefaults.standard
-let files = FileManager.default
-let support = files.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-  .appendingPathComponent("Folio", isDirectory: true)
+let support = Paths.support
 let inputs = [
   "A", "B", "Select", "Start", "Right", "Left", "Up", "Down", "R", "L", "X", "Y", "ZL", "ZR",
 ]
 struct Game: Identifiable, Hashable {
   let url: URL
   var id: String { url.path }
-  var az: Bool { url.pathExtension.lowercased() != "nds" }
+  var system: System { System.of(url) ?? .ds }
+  var az: Bool { system == .threeDS }
+  var key: String { hash }
   var base: String { url.deletingPathExtension().lastPathComponent }
   var title: String { prefs.string(forKey: "title" + id) ?? base }
   var save: URL { url.deletingPathExtension().appendingPathExtension("sav") }
@@ -50,11 +49,6 @@ struct Game: Identifiable, Hashable {
     }
   }
 }
-enum Layout: String, CaseIterable {
-  case stacked = "Stacked"
-  case side = "Side by Side"
-  case split = "Separate Windows"
-}
 final class Library: ObservableObject {
   @Published var games = [Game]()
   @Published var selected: Game?
@@ -69,7 +63,10 @@ final class Library: ObservableObject {
     didSet { prefs.set(mapping, forKey: "map") }
   }
   @Published var layout = Layout(rawValue: prefs.string(forKey: "layout") ?? "") ?? .stacked {
-    didSet { prefs.set(layout.rawValue, forKey: "layout") }
+    didSet {
+      prefs.set(layout.rawValue, forKey: "layout")
+      app.play.layoutChanged()
+    }
   }
   var folders: [String] { prefs.stringArray(forKey: "folders") ?? [] }
   var results: [Game] {
@@ -95,9 +92,7 @@ final class Library: ObservableObject {
         for url in try files.contentsOfDirectory(
           at: URL(fileURLWithPath: path), includingPropertiesForKeys: nil,
           options: .skipsHiddenFiles)
-        where ["nds", "3ds", "cci", "cxi", "3dsx", "zcci", "zcxi"].contains(
-          url.pathExtension.lowercased())
-        { all.append(Game(url: url)) }
+        where System.of(url) != nil { all.append(Game(url: url)) }
       } catch { failure = error.localizedDescription }
     }
     games = all
@@ -383,10 +378,6 @@ struct LibraryView: View {
       }
     }.foregroundStyle(.white).background(ink).preferredColorScheme(.dark).tint(lime)
       .onChange(of: m.query) { _, _ in m.selected = m.results.first }
-      .onChange(of: m.layout) { _, _ in
-        app.fallback = false
-        app.arrange()
-      }
       .alert(
         "Folio",
         isPresented: Binding(get: { m.failure != nil }, set: { if !$0 { m.failure = nil } })
