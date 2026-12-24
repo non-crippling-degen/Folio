@@ -61,7 +61,7 @@ Status: **Fixed** means changed and checked as described under
 | --- | --- | --- | --- |
 | L0 | `Bridge.cpp`: hardening. `GET_VARIABLE` dereferenced the key without a null check, a new save took `mkstemp`'s 0600 mode instead of keeping the file's own, host state was a set of globals reset by hand, and nothing refused a second open. Azahar also logs from its own thread. | Null checks, the save keeps its mode, the host has one open state and refuses a second open, and log state sits behind a mutex. | Fixed |
 | L1 | `.gitignore` covered build output, common game images, saves and cores, but not DSi images, archives, other save formats, signing material or editor folders. | Widened. | Fixed |
-| L2 | `README.md` carried a personal test record naming the developer's games. | Rewritten, and the record was taken out of the seven early commits that carried it, see below. | Fixed |
+| L2 | `README.md` carried a personal test record. | Rewritten, and the record was taken out of the seven early commits that carried it, see below. | Fixed |
 | L3 | No accessibility labels on covers, screens or icon buttons. | Labels and actions on the library grid, toolbar buttons and game views. | Fixed. Not tested with VoiceOver. |
 | L4 | `Info.plist` had no usage descriptions for protected and external folders, so the first read of a game on an external drive showed an unexplained prompt. | Added, with a category and copyright line. | Fixed |
 | L5 | The bundle identifier is the placeholder `local.folio.player`. | Open. Changing it moves preferences and needs a decision on the final name. | Open |
@@ -81,10 +81,8 @@ Status: **Fixed** means changed and checked as described under
 - Folio contains no Nintendo code, keys, firmware or BIOS files. melonDS DS
   runs with its built-in replacements.
 - The seven earliest commits carried the old README with a personal test
-  record. History was rewritten once, before any publication, to take that
-  record out of them. Nothing else in any commit changed. A host that kept
-  the earlier history can still serve the old commits by their hashes, so a
-  public copy should start from a repository that never held them.
+  record. History was rewritten before publication to take that record out
+  of them. No other file in any commit changed.
 - The app is ad-hoc signed and not notarized. A public release needs a
   Developer ID and notarization.
 
