@@ -116,7 +116,10 @@ display, macOS 27.
   usable.
 - Hardware rendering, with Azahar 2127.1.1, MoltenVK 1.4.2 from Homebrew and
   `Tools/test-pattern`, a homebrew program written for the purpose that
-  draws a picture whose every pixel is known:
+  draws a picture whose every pixel is known. The picture, touch and frame
+  time checks in `folio-bench` were repeated with the MoltenVK release that
+  `Scripts/fetch-moltenvk.sh` fetches, with the same results, and an app built
+  with it ran the program with Vulkan from its own `Frameworks` folder:
   - `folio-bench` read both screens back from the Metal textures. At native
     resolution and at 3x every pixel of the fixed part of the picture
     matched, on both screens. A screen cut one pixel off would have lost its
@@ -141,9 +144,6 @@ Not verified:
   by the processor into the framebuffer, so it exercises everything between
   the core's output image and the screen but none of the core's 3D drawing,
   and it says nothing about how much faster a real game is with Vulkan.
-- The MoltenVK release the build fetches. Everything above ran with the 1.4.2
-  that Homebrew installs, through `FOLIO_MOLTENVK`. `Scripts/fetch-moltenvk.sh`
-  itself has not been run.
 - Controller and keyboard presses reaching a game through the window. A
   controller was detected and its bindings shown, and the host's input path is
   tested, but nobody pressed a button.

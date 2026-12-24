@@ -200,6 +200,8 @@ JIT on, Apple Silicon, unthrottled:
 
 `folio-bench run <core> 3ds TestPattern.3dsx 3600`, Azahar 2127.1.1,
 MoltenVK 1.4.2 as installed by Homebrew, release build, unthrottled. The
+official release the build fetches measured the same within noise: 2252 fps
+native and 2695 fps at 3x. The
 program is `Tools/test-pattern`, which draws a fixed picture and no 3D, so
 these numbers are the cost of getting a frame from the core to a texture and
 not the speed of a game:

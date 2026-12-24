@@ -23,10 +23,11 @@ Only the headers are used: Folio links no Vulkan library.
 [MoltenVK](https://github.com/KhronosGroup/MoltenVK) 1.4.2, copyright The
 Brenwill Workshop Ltd. and contributors, is licensed under the Apache License
 2.0. It implements Vulkan on Metal and is what lets the Nintendo 3DS core draw
-with the graphics card. `Scripts/build-app.sh` puts the unmodified library
-from the official release in the app as
-`Contents/Frameworks/libMoltenVK.dylib`. `Scripts/fetch-moltenvk.sh` fetches
-it, pinned to that version and its SHA-256. MoltenVK contains third-party
+with the graphics card. `Scripts/build-app.sh` puts the library from the
+official release in the app as `Contents/Frameworks/libMoltenVK.dylib`. The
+only change made to it is its code signature, which the build replaces with
+the app's. `Scripts/fetch-moltenvk.sh` fetches it, pinned to that version and
+its SHA-256. MoltenVK contains third-party
 code of its own, among it SPIRV-Cross (Apache-2.0) and cereal (BSD 3-Clause).
 
 The Apache License 2.0 is in `Resources/Apache-2.0.txt`, and in the app as
