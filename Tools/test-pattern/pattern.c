@@ -11,7 +11,8 @@
 // single pixels in the middle. The top screen fades black to red from left
 // to right and to green from top to bottom, with a cyan square crossing it
 // one pixel a frame. The bottom screen fades to green and blue instead, and
-// shows a magenta square with a black centre where it is touched.
+// shows a magenta square with a black centre where it is touched. The square
+// turns orange when the stylus lifts and stays until the next touch.
 //
 // Five small squares at the top left of the top screen report the steps of
 // reaching the HID service: green for done, red for failed.
@@ -143,7 +144,7 @@ void _start(void) {
   for (int i = 0; i < 5; i++)
     square(TOP, 1, 400, 16 + i * 6, 3, 4, i < steps ? 0x00ff00 : 0xff0000, 0);
 
-  int mover = 12, touchX = -1, touchY = -1;
+  int mover = 12, touchX = -1, touchY = -1, held = 0;
   for (;;) {
     square(TOP, 1, 400, mover, 40, 8, 0, 1);
     mover = mover >= 380 ? 12 : mover + 1;
@@ -152,17 +153,16 @@ void _start(void) {
       // The newest of the eight touch samples the service keeps.
       const u8 *sample = HID + 0xc8 + *(const u32 *)(HID + 0xb8) % 8 * 8;
       int pressed = *(const u32 *)(sample + 4) & 1;
-      int x = pressed ? *(const u16 *)sample : -1;
-      int y = pressed ? *(const u16 *)(sample + 2) : -1;
-      if (x != touchX || y != touchY) {
+      int x = pressed ? *(const u16 *)sample : touchX;
+      int y = pressed ? *(const u16 *)(sample + 2) : touchY;
+      if (x != touchX || y != touchY || pressed != held) {
         if (touchX >= 0)
           square(BOTTOM, 0, 320, touchX - 4, touchY - 4, 9, 0, 1);
-        if (x >= 0) {
-          square(BOTTOM, 0, 320, x - 4, y - 4, 9, 0xff00ff, 0);
-          put(BOTTOM, x, y, 0);
-        }
+        square(BOTTOM, 0, 320, x - 4, y - 4, 9, pressed ? 0xff00ff : 0xff8000, 0);
+        put(BOTTOM, x, y, 0);
         touchX = x;
         touchY = y;
+        held = pressed;
       }
     }
     sleepThread(16000000);
