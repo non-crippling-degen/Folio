@@ -2,10 +2,12 @@
 //
 // Headless benchmark and smoke test for the Libretro host.
 //
-//   folio-bench run <core.dylib> <ds|3ds> <game> [frames]
+//   folio-bench run <core.dylib> <ds|3ds> <game> [frames] [save] [picture]
 //       Runs the game unthrottled and reports emulation speed and frame time
-//       percentiles. Saves are never loaded or written: the core gets a
-//       throwaway directory.
+//       percentiles. The core gets a throwaway data directory. Without
+//       <save>, no cartridge save is loaded or written. With it, that file is
+//       used exactly as the app would use it, so point it at a copy.
+//       <picture> receives both screens of the last frame as BMP files.
 //   folio-bench timers
 //       Compares how late two ways of sleeping until a frame deadline wake up.
 #include "FolioCore.h"
@@ -24,6 +26,26 @@
 #include <vector>
 
 using Clock = std::chrono::steady_clock;
+
+/// Writes XRGB8888 pixels as a 32-bit top-down BMP.
+static void writePicture(const std::string &path, const void *pixels, int width,
+                         int height) {
+  uint32_t size = uint32_t(width) * height * 4;
+  uint8_t header[54] = {'B', 'M'};
+  auto put = [&](int at, uint32_t value) { memcpy(header + at, &value, 4); };
+  put(2, 54 + size);
+  put(10, 54);
+  put(14, 40);
+  put(18, uint32_t(width));
+  put(22, uint32_t(-height));
+  put(26, 1 | 32 << 16);
+  put(34, size);
+  if (FILE *file = fopen(path.c_str(), "wb")) {
+    fwrite(header, 1, sizeof header, file);
+    fwrite(pixels, 1, size, file);
+    fclose(file);
+  }
+}
 
 static void report(const char *label, std::vector<double> &microseconds) {
   std::sort(microseconds.begin(), microseconds.end());
@@ -96,7 +118,8 @@ int main(int argc, char **argv) {
   if (argc == 2 && !strcmp(argv[1], "timers"))
     return timers();
   if (argc < 5 || strcmp(argv[1], "run")) {
-    fputs("usage: folio-bench run <core.dylib> <ds|3ds> <game> [frames]\n"
+    fputs("usage: folio-bench run <core.dylib> <ds|3ds> <game> [frames] "
+          "[save] [picture]\n"
           "       folio-bench timers\n",
           stderr);
     return 64;
@@ -143,6 +166,7 @@ int main(int argc, char **argv) {
   config.screens[0] = ds ? FolioRect{0, 0, 256, 192} : FolioRect{0, 0, 400, 240};
   config.screens[1] = ds ? FolioRect{0, 192, 256, 192} : FolioRect{40, 240, 320, 240};
   config.touchScreen = 1;
+  config.sramPath = argc > 6 && *argv[6] ? argv[6] : nullptr;
   if (const char *error = folioOpen(&config)) {
     fprintf(stderr, "%s\n", error);
     return 2;
@@ -185,6 +209,12 @@ int main(int argc, char **argv) {
   printf("%d new pictures, %ld audio frames, %ld colours on the top screen\n",
          pictures, audio, colours);
   report("frame time", times);
+  for (int screen = 0; argc > 7 && screen < config.screenCount; screen++)
+    writePicture(std::string(argv[7]) + (screen ? "-bottom.bmp" : "-top.bmp"),
+                 folioVideoStorage(last, screen), config.screens[screen].width,
+                 config.screens[screen].height);
+  if (!folioFlushSave())
+    fputs("The save could not be written.\n", stderr);
   folioClose();
   std::string cleanup = std::string("rm -rf '") + scratch + "'";
   return system(cleanup.c_str()) ? 1 : 0;
