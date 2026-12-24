@@ -65,7 +65,7 @@ Status: **Fixed** means changed and checked as described under
 | L3 | No accessibility labels on covers, screens or icon buttons. | Labels and actions on the library grid, toolbar buttons and game views. | Fixed. Not tested with VoiceOver. |
 | L4 | `Info.plist` had no usage descriptions for protected and external folders, so the first read of a game on an external drive showed an unexplained prompt. | Added, with a category and copyright line. | Fixed |
 | L5 | The bundle identifier is the placeholder `local.folio.player`. | Open. Changing it moves preferences and needs a decision on the final name. | Open |
-| L6 | `Folio.icns` has no recorded origin. | Open. Confirm it is original work before publishing. | Open |
+| L6 | `Folio.icns` has no recorded origin. | It is original work, drawn by code: two gradients and five paths. The script is now `Scripts/draw-icon.swift`, and its output matches the icon pixel for pixel. | Fixed |
 | L7 | `AppDelegate` still owns menus, window bookkeeping and the play lifecycle in one 450-line class. | Open. It works and is readable. Split when it next grows. | Open |
 | L8 | Interface text is English only and not set up for localisation. | Open. | Open |
 | L9 | Game records are never pruned from `Library.json`. | Open. Records are about 300 bytes each. | Open |

@@ -36,17 +36,17 @@ final class ScannerTests: XCTestCase {
   }
 
   func testFindsGamesByExtensionOnly() throws {
-    try write("Mario.nds")
-    try write("Zelda.3DS")
+    try write("Alpha.nds")
+    try write("Beta.3DS")
     try write("Homebrew.3dsx")
     try write("notes.txt")
-    try write("Mario.sav")
+    try write("Alpha.sav")
     try write(".hidden.nds")
     let names = Set(
       (Scanner.games(in: root, recursive: false) ?? []).map {
         URL(fileURLWithPath: $0.path).lastPathComponent
       })
-    XCTAssertEqual(names, ["Mario.nds", "Zelda.3DS", "Homebrew.3dsx"])
+    XCTAssertEqual(names, ["Alpha.nds", "Beta.3DS", "Homebrew.3dsx"])
   }
 
   func testRecursionIsOptional() throws {
@@ -231,28 +231,28 @@ final class MigrationTests: XCTestCase {
   func testVersionZeroPreferencesBecomeALibrary() {
     let file = Migration.library(from: [
       "folders": ["/Volumes/Games/nds", "/Users/someone/Roms"],
-      "title/Volumes/Games/nds/Mario (USA).nds": "Mario",
+      "title/Volumes/Games/nds/Alpha (USA).nds": "Alpha",
       "layout": "Separate Windows", "tile": 180.0,
-      "selected": "/Volumes/Games/nds/Mario (USA).nds",
+      "selected": "/Volumes/Games/nds/Alpha (USA).nds",
     ])
     XCTAssertEqual(file.folders.map(\.path), ["/Volumes/Games/nds", "/Users/someone/Roms"])
     XCTAssertEqual(file.folders.map(\.recursive), [false, false])
-    XCTAssertEqual(file.games.map(\.path), ["/Volumes/Games/nds/Mario (USA).nds"])
-    XCTAssertEqual(file.games.map(\.title), ["Mario"])
+    XCTAssertEqual(file.games.map(\.path), ["/Volumes/Games/nds/Alpha (USA).nds"])
+    XCTAssertEqual(file.games.map(\.title), ["Alpha"])
   }
 
   func testMigratedTitleSurvivesFirstScan() throws {
     let root = realTemporaryDirectory().appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }
-    let game = root.appendingPathComponent("Mario (USA).nds")
+    let game = root.appendingPathComponent("Alpha (USA).nds")
     try Data(repeating: 3, count: 4096).write(to: game)
-    let file = Migration.library(from: ["folders": [root.path], "title" + game.path: "Mario"])
+    let file = Migration.library(from: ["folders": [root.path], "title" + game.path: "Alpha"])
     let result = Scanner.reconcile(
       records: file.games, found: Scanner.games(in: root, recursive: false) ?? [],
       fingerprint: Scanner.fingerprint)
     XCTAssertEqual(result.records.count, 1)
-    XCTAssertEqual(result.records[0].title, "Mario")
+    XCTAssertEqual(result.records[0].title, "Alpha")
     XCTAssertFalse(result.records[0].fingerprint.isEmpty)
     XCTAssertEqual(result.present, [result.records[0].id])
   }
