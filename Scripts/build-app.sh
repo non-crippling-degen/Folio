@@ -15,7 +15,9 @@ cp Resources/Folio.icns "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/"
 cp Sources/FolioCore/vendor/LICENSE "$app/Contents/Resources/Libretro-MIT.txt"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
-codesign -fs - --entitlements Resources/Folio.entitlements "$app"
+# The hardened runtime is what a notarized release runs under, so local
+# builds use it too and release-only failures show up early.
+codesign -fs - --options runtime --entitlements Resources/Folio.entitlements "$app"
 codesign --verify --strict "$app"
 lipo -archs "$app/Contents/MacOS/Folio"
 ditto --norsrc --noextattr --keepParent -c -k "$app" "$PWD/Folio.zip"
