@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FolioCore.h"
+#include "Vulkan.h"
 #include "libretro.h"
 #include <algorithm>
 #include <atomic>
@@ -127,6 +128,12 @@ std::map<std::string, void *> loaded;
 Symbols core;
 bool isOpen = false;
 std::string systemDirectory, saveDirectory, description, failure;
+// Where to find Vulkan for a core that renders with it, or empty.
+std::string vulkanLibrary;
+// What a core that renders with Vulkan asked for, and whether its
+// context_reset has run.
+retro_hw_render_callback hardware;
+bool contextLive = false;
 std::map<std::string, std::string> options;
 // Offered to cores that can render straight into frontend memory.
 std::vector<uint32_t> softwareFrame;
@@ -273,6 +280,27 @@ bool RETRO_CALLCONV environment(unsigned command, void *data) {
   case RETRO_ENVIRONMENT_SHUTDOWN:
     stopRequested = true;
     return true;
+  // Vulkan only. melonDS DS asks for OpenGL and falls back to software
+  // rendering when refused.
+  case RETRO_ENVIRONMENT_SET_HW_RENDER: {
+    auto render = (retro_hw_render_callback *)data;
+    if (render->context_type != RETRO_HW_CONTEXT_VULKAN ||
+        !vulkan::load(vulkanLibrary.empty() ? nullptr : vulkanLibrary.c_str()))
+      return false;
+    // OpenGL entry points. A Vulkan core has no use for them.
+    render->get_current_framebuffer = []() -> uintptr_t { return 0; };
+    render->get_proc_address = [](const char *) -> retro_proc_address_t {
+      return nullptr;
+    };
+    hardware = *render;
+    return true;
+  }
+  case RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE:
+    return vulkan::negotiate(
+        (const retro_hw_render_context_negotiation_interface *)data);
+  case RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE:
+    *(const retro_hw_render_interface **)data = vulkan::interface();
+    return vulkan::interface() != nullptr;
   // Accepted and ignored. The frame passed to the video callback carries its
   // own size, and one joypad on one port needs no descriptors.
   case RETRO_ENVIRONMENT_SET_GEOMETRY:
@@ -286,9 +314,8 @@ bool RETRO_CALLCONV environment(unsigned command, void *data) {
   case RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS:
   case RETRO_ENVIRONMENT_SET_MINIMUM_AUDIO_LATENCY:
     return true;
-  // Everything else is unsupported, notably SET_HW_RENDER (melonDS DS then
-  // falls back to software rendering) and the extended message, VFS, rumble,
-  // sensor and microphone interfaces.
+  // Everything else is unsupported, notably the extended message, VFS,
+  // rumble, sensor and microphone interfaces.
   default:
     return false;
   }
@@ -304,19 +331,28 @@ void RETRO_CALLCONV videoRefresh(const void *data, unsigned width,
                                  unsigned height, size_t pitch) {
   if (!data) // Duplicate of the previous frame.
     return;
-  if (data == RETRO_HW_FRAME_BUFFER_VALID || width < unsigned(referenceWidth) ||
-      height < unsigned(referenceHeight) || pitch < size_t(width) * 4 ||
-      uint64_t(width) * referenceHeight != uint64_t(height) * referenceWidth) {
-    if (!videoUnsupported.exchange(true))
-      hostLog(RETRO_LOG_ERROR, "Unsupported frame %ux%u with pitch %zu", width,
-              height, pitch);
-    return;
-  }
   // Write into a buffer the renderer cannot be reading.
   int latest = videoLatest.load(), held0 = videoHeld0.load(),
       held1 = videoHeld1.load();
   while (videoBack == latest || videoBack == held0 || videoBack == held1)
     videoBack = (videoBack + 1) % FOLIO_VIDEO_BUFFERS;
+  // A frame drawn with Vulkan is cut into screens on the GPU, at the size it
+  // was drawn. A software frame is cut here.
+  bool drawn = data == RETRO_HW_FRAME_BUFFER_VALID;
+  if (width < unsigned(referenceWidth) || height < unsigned(referenceHeight) ||
+      uint64_t(width) * referenceHeight != uint64_t(height) * referenceWidth ||
+      (drawn ? !vulkan::present(videoBack, width, height, referenceWidth,
+                                screens, screenCount)
+             : pitch < size_t(width) * 4)) {
+    if (!videoUnsupported.exchange(true))
+      hostLog(RETRO_LOG_ERROR, "Unsupported frame %ux%u with pitch %zu", width,
+              height, pitch);
+    return;
+  }
+  if (drawn) {
+    videoLatest.store(videoBack);
+    return;
+  }
   bool native = width == unsigned(referenceWidth);
   for (int s = 0; s < screenCount; s++) {
     const FolioRect &r = screens[s];
@@ -501,6 +537,8 @@ const char *folioOpen(const FolioConfig *config) {
 
   systemDirectory = config->systemDirectory;
   saveDirectory = config->saveDirectory;
+  vulkanLibrary = config->vulkanLibrary ? config->vulkanLibrary : "";
+  hardware = {};
   options.clear();
   for (auto o = config->options; o && o[0] && o[1]; o += 2)
     options[o[0]] = o[1];
@@ -556,6 +594,33 @@ const char *folioOpen(const FolioConfig *config) {
   }
   isOpen = true;
   rom = {};
+
+  if (hardware.context_reset) {
+    // A core that renders with Vulkan loads the game inside context_reset,
+    // and can only report a failure there as a message.
+    {
+      std::lock_guard<std::mutex> guard(logLock);
+      lastCoreMessage.clear();
+    }
+    const char *problem = vulkan::start();
+    if (!problem) {
+      contextLive = true;
+      try {
+        hardware.context_reset();
+      } catch (...) {
+        problem = "The core could not start its Vulkan renderer.";
+      }
+    }
+    bool refused;
+    {
+      std::lock_guard<std::mutex> guard(logLock);
+      refused = !lastCoreMessage.empty();
+    }
+    if (problem || refused) {
+      folioClose();
+      return fail(problem ? problem : "The core could not load this game.");
+    }
+  }
 
   retro_system_av_info av{};
   core.get_system_av_info(&av);
@@ -668,7 +733,11 @@ void folioClose() {
     return;
   isOpen = false;
   core.unload_game();
+  if (contextLive && hardware.context_destroy)
+    hardware.context_destroy();
+  contextLive = false;
   core.deinit();
+  vulkan::stop();
   save = {};
   hostLog(RETRO_LOG_INFO, "Closed after %llu frames",
           (unsigned long long)frameCount.load());
@@ -705,6 +774,13 @@ void *folioVideoStorage(int32_t buffer, int32_t screen) {
       screen >= FOLIO_MAX_SCREENS || !videoMemory())
     return nullptr;
   return screenPixels(buffer, screen);
+}
+
+void *folioVideoTexture(int32_t buffer, int32_t screen) {
+  if (buffer < 0 || buffer >= FOLIO_VIDEO_BUFFERS || screen < 0 ||
+      screen >= FOLIO_MAX_SCREENS)
+    return nullptr;
+  return vulkan::texture(buffer, screen);
 }
 
 int32_t folioVideoAcquire() {

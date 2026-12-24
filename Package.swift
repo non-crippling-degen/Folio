@@ -16,7 +16,9 @@ let package = Package(
       cxxSettings: [.headerSearchPath("vendor")]),
     .target(name: "FolioKit", dependencies: ["FolioCore"], path: "Sources/FolioKit"),
     .executableTarget(name: "Folio", dependencies: ["FolioKit"], path: "Sources/Folio"),
-    .executableTarget(name: "folio-bench", dependencies: ["FolioCore"], path: "Tools/folio-bench"),
+    .executableTarget(
+      name: "folio-bench", dependencies: ["FolioCore"], path: "Tools/folio-bench",
+      linkerSettings: [.linkedFramework("Metal")]),
     .target(
       name: "StubCore", path: "Tests/StubCore",
       cSettings: [.headerSearchPath("../../Sources/FolioCore/vendor")]),

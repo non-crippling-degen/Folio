@@ -51,6 +51,9 @@ typedef struct {
   FolioRect screens[FOLIO_MAX_SCREENS];
   // Index of the touch screen, or -1.
   int32_t touchScreen;
+  // A Vulkan implementation, MoltenVK, for a core that renders with Vulkan.
+  // NULL refuses hardware rendering.
+  const char *vulkanLibrary;
 } FolioConfig;
 
 typedef enum {
@@ -91,6 +94,13 @@ void folioSetTouch(int32_t x, int32_t y);
 // Process-lifetime, page-aligned XRGB8888 storage for one screen of one video
 // buffer: FOLIO_SCREEN_BYTES long, rows of screen width * 4 bytes.
 void *folioVideoStorage(int32_t buffer, int32_t screen);
+// When the core renders with Vulkan, frames are not in folioVideoStorage:
+// each screen of each video buffer is a Metal texture, an id<MTLTexture> the
+// host owns, at the core's internal resolution. NULL otherwise, and before
+// the first frame. The textures of a game are all created before its first
+// frame is published and are destroyed by folioClose, so take them once
+// folioVideoAcquire has returned a buffer and retain them.
+void *folioVideoTexture(int32_t buffer, int32_t screen);
 // Index of the newest complete buffer, or -1 before the first frame. The
 // returned buffer and the one returned before it are not written to until two
 // newer buffers have been acquired.

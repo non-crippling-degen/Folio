@@ -8,9 +8,13 @@
 //       <save>, no cartridge save is loaded or written. With it, that file is
 //       used exactly as the app would use it, so point it at a copy.
 //       <picture> receives both screens of the last frame as BMP files.
+//       With FOLIO_MOLTENVK set to the path of libMoltenVK.dylib, the 3DS
+//       core renders with Vulkan, at FOLIO_SCALE times native resolution.
+//       FOLIO_TOUCH=x,y holds the stylus on that pixel of the touch screen.
 //   folio-bench timers
 //       Compares how late two ways of sleeping until a frame deadline wake up.
 #include "FolioCore.h"
+#import <Metal/Metal.h>
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -45,6 +49,47 @@ static void writePicture(const std::string &path, const void *pixels, int width,
     fwrite(pixels, 1, size, file);
     fclose(file);
   }
+}
+
+/// One screen of a video buffer as XRGB8888, whether the core drew it in
+/// software or with Vulkan. A Vulkan frame is read back through Metal, from
+/// the same texture the app would draw.
+static std::vector<uint32_t> screenPixels(int buffer, int screen,
+                                          const FolioRect &native, int &width,
+                                          int &height) {
+  auto texture = (__bridge id<MTLTexture>)folioVideoTexture(buffer, screen);
+  if (!texture) {
+    width = native.width;
+    height = native.height;
+    auto pixels = (uint32_t *)folioVideoStorage(buffer, screen);
+    return {pixels, pixels + size_t(width) * height};
+  }
+  width = int(texture.width);
+  height = int(texture.height);
+  std::vector<uint32_t> pixels(size_t(width) * height);
+  id<MTLBuffer> staging =
+      [texture.device newBufferWithLength:pixels.size() * 4
+                                  options:MTLResourceStorageModeShared];
+  id<MTLCommandBuffer> commands =
+      [[texture.device newCommandQueue] commandBuffer];
+  id<MTLBlitCommandEncoder> blit = [commands blitCommandEncoder];
+  [blit copyFromTexture:texture
+                   sourceSlice:0
+                   sourceLevel:0
+                  sourceOrigin:MTLOriginMake(0, 0, 0)
+                    sourceSize:MTLSizeMake(width, height, 1)
+                      toBuffer:staging
+             destinationOffset:0
+        destinationBytesPerRow:width * 4
+      destinationBytesPerImage:pixels.size() * 4];
+  [blit endEncoding];
+  [commands commit];
+  [commands waitUntilCompleted];
+  memcpy(pixels.data(), staging.contents, pixels.size() * 4);
+  if (texture.pixelFormat == MTLPixelFormatRGBA8Unorm)
+    for (uint32_t &p : pixels)
+      p = (p & 0xff00ff00) | (p >> 16 & 0xff) | (p & 0xff) << 16;
+  return pixels;
 }
 
 static void report(const char *label, std::vector<double> &microseconds) {
@@ -143,10 +188,12 @@ int main(int argc, char **argv) {
       "melonds_network_mode", "disabled",
       "melonds_homebrew_sdcard", "disabled",
       nullptr};
-  static const char *n3dsOptions[] = {
-      "citra_graphics_api", "Software",
+  const char *vulkan = ds ? nullptr : getenv("FOLIO_MOLTENVK");
+  const char *scale = getenv("FOLIO_SCALE");
+  const char *n3dsOptions[] = {
+      "citra_graphics_api", vulkan ? "Vulkan" : "Software",
       "citra_layout_option", "default",
-      "citra_resolution_factor", "1",
+      "citra_resolution_factor", vulkan && scale ? scale : "1",
       "citra_use_cpu_jit", "enabled",
       "citra_analog_function", "c_stick",
       "citra_input_type", "none",
@@ -167,12 +214,18 @@ int main(int argc, char **argv) {
   config.screens[1] = ds ? FolioRect{0, 192, 256, 192} : FolioRect{40, 240, 320, 240};
   config.touchScreen = 1;
   config.sramPath = argc > 6 && *argv[6] ? argv[6] : nullptr;
+  config.vulkanLibrary = vulkan;
   if (const char *error = folioOpen(&config)) {
     fprintf(stderr, "%s\n", error);
     return 2;
   }
   printf("%s, %.4f fps, %.1f Hz\n", folioCoreDescription(), folioFrameRate(),
          folioSampleRate());
+
+  int touchX, touchY;
+  if (const char *touch = getenv("FOLIO_TOUCH"))
+    if (sscanf(touch, "%d,%d", &touchX, &touchY) == 2)
+      folioSetTouch(touchX, touchY);
 
   std::vector<double> times;
   std::vector<float> left(4096), right(4096);
@@ -199,20 +252,23 @@ int main(int argc, char **argv) {
   }
   double seconds = std::chrono::duration<double>(Clock::now() - start).count();
   // Count distinct colours on the top screen as proof that it drew something.
-  std::vector<uint32_t> top((uint32_t *)folioVideoStorage(last, 0),
-                            (uint32_t *)folioVideoStorage(last, 0) +
-                                config.screens[0].width * config.screens[0].height);
+  int width, height;
+  std::vector<uint32_t> top =
+      screenPixels(last, 0, config.screens[0], width, height);
   std::sort(top.begin(), top.end());
   long colours = std::unique(top.begin(), top.end()) - top.begin();
   printf("%d frames in %.2f s: %.1f fps, %.1fx real time\n", frames, seconds,
          frames / seconds, frames / seconds / folioFrameRate());
-  printf("%d new pictures, %ld audio frames, %ld colours on the top screen\n",
-         pictures, audio, colours);
+  printf("%d new pictures, %ld audio frames, %ld colours on the %dx%d top "
+         "screen\n",
+         pictures, audio, colours, width, height);
   report("frame time", times);
-  for (int screen = 0; argc > 7 && screen < config.screenCount; screen++)
+  for (int screen = 0; argc > 7 && screen < config.screenCount; screen++) {
+    std::vector<uint32_t> pixels =
+        screenPixels(last, screen, config.screens[screen], width, height);
     writePicture(std::string(argv[7]) + (screen ? "-bottom.bmp" : "-top.bmp"),
-                 folioVideoStorage(last, screen), config.screens[screen].width,
-                 config.screens[screen].height);
+                 pixels.data(), width, height);
+  }
   if (!folioFlushSave())
     fputs("The save could not be written.\n", stderr);
   folioClose();
