@@ -27,19 +27,25 @@ final class Session {
     saveURL = game.system.core.hostManagedSave ? Self.saveURL(for: game) : nil
   }
 
-  /// Saves live next to the game, as other emulators expect. When that folder
-  /// is read-only the save is kept in Application Support instead.
-  static func saveURL(for game: Game) -> URL {
+  /// Where a game's cartridge save is, without creating anything. Saves live
+  /// next to the game, as other emulators expect. When that folder is
+  /// read-only the save is kept in Application Support instead.
+  static func saveLocation(for game: Game) -> URL {
     let beside = game.url.deletingPathExtension().appendingPathExtension("sav")
-    let fallback = Paths.saves.appendingPathComponent(
-      "\(game.base) [\(game.key.prefix(8))].sav")
+    let fallback = Paths.saves.appendingPathComponent("\(game.base) [\(game.key.prefix(8))].sav")
     if files.fileExists(atPath: fallback.path) { return fallback }
-    if files.isWritableFile(atPath: game.url.deletingLastPathComponent().path) { return beside }
-    if files.fileExists(atPath: beside.path) {
+    return files.isWritableFile(atPath: game.url.deletingLastPathComponent().path)
+      ? beside : fallback
+  }
+
+  private static func saveURL(for game: Game) -> URL {
+    let url = saveLocation(for: game)
+    let beside = game.url.deletingPathExtension().appendingPathExtension("sav")
+    if url != beside, !files.fileExists(atPath: url.path), files.fileExists(atPath: beside.path) {
       // Continue from the read-only save without touching it.
-      try? files.copyItem(at: beside, to: fallback)
+      try? files.copyItem(at: beside, to: url)
     }
-    return fallback
+    return url
   }
 
   /// Starts the game. `ready` runs on the main thread with nil, or with the
@@ -82,6 +88,7 @@ final class Session {
     activity = ProcessInfo.processInfo.beginActivity(
       options: [.userInitiated, .latencyCritical, .idleDisplaySleepDisabled],
       reason: "Playing a game")
+    Cores.shared.loaded.insert(game.system)
     do { try audio.start(sampleRate: folioSampleRate()) } catch {
       app.m.failure = "Sound is unavailable. \(error.localizedDescription)"
     }

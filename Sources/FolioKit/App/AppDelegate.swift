@@ -14,7 +14,11 @@ public func runFolio() {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
-  let m = Library()
+  let m: Library = {
+    Migration.run()
+    return Library()
+  }()
+  let input = Input()
   let frames = FrameMemory()
   lazy var play = PlayWindows(frames: frames)
   var main: NSWindow!
@@ -22,10 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   /// The running game and its session. Both are set once the core has loaded.
   var game: Game?
   var session: Session?
-  var keyboard = Set<Int>()
   /// A game is loading.
   var busy = false
-  private var refresh: Timer?
+  private var statsTimer: Timer?
   private var displayChange: DispatchWorkItem?
   private var stats = false
   private var statsTime = 0.0
@@ -34,30 +37,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   // MARK: Launch
 
   func applicationDidFinishLaunching(_ note: Notification) {
-    Migration.run()
     buildMenu()
     m.reload()
     main = makeWindow(
       "Folio", id: "library", size: NSSize(width: 1090, height: 735),
-      view: NSHostingView(rootView: LibraryView(m: m).ignoresSafeArea()))
+      view: NSHostingView(rootView: LibraryView(m: m, input: input).ignoresSafeArea()))
     play.onClose = { [weak self] in self?.stop() }
-    play.onLoseFocus = { [weak self] in self?.releaseInput() }
+    play.onLoseFocus = { [weak self] in self?.input.release() }
+    input.gameHasFocus = { [weak self] in
+      guard let self, self.game != nil, NSApp.isActive, let key = NSApp.keyWindow else {
+        return false
+      }
+      return self.play.windows.contains(key)
+    }
+    input.analog = { [weak self] in self?.game?.system == .threeDS }
+    input.onNavigate = { [weak self] in self?.navigate($0) }
     showLibrary()
     NSApp.activate(ignoringOtherApps: true)
     // A game that was still marked as running means the last launch ended
     // inside a core. Cartridge saves are written about once a second, so
     // little can have been lost.
+    if CommandLine.arguments.contains("--check-ui") { prefs.removeObject(forKey: "playing") }
     if let title = prefs.string(forKey: "playing") {
       prefs.removeObject(forKey: "playing")
       m.failure =
         "Folio quit unexpectedly while playing \(title). Progress up to the last in-game save was kept. See \(Paths.coreLog.path) for details."
     }
-    let timer = Timer(timeInterval: 1 / 60, repeats: true) { [weak self] _ in
-      self?.poll()
-      self?.updateStats()
-    }
-    refresh = timer
-    RunLoop.main.add(timer, forMode: .common)
     NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] event in
       guard let self else { return event }
       return self.key(event)
@@ -198,11 +203,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   @objc func togglePerformance() {
     stats.toggle()
     for window in play.windows { window.title = window.title.components(separatedBy: "  |  ")[0] }
+    statsTimer?.invalidate()
+    statsTimer = nil
+    if stats {
+      statsTime = ProcessInfo.processInfo.systemUptime
+      statsFrames = folioFrameCount()
+      let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.updateStats() }
+      RunLoop.main.add(timer, forMode: .common)
+      statsTimer = timer
+    }
   }
 
   private func updateStats() {
     let now = ProcessInfo.processInfo.systemUptime
-    guard stats, game != nil, now - statsTime >= 1 else { return }
+    guard stats, game != nil, now > statsTime else { return }
     let frames = folioFrameCount()
     let rate = Double(frames &- statsFrames) / (now - statsTime)
     for window in play.windows {
@@ -245,14 +259,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     if settingsWindow == nil {
       settingsWindow = makeWindow(
         "Settings", id: "settings", size: NSSize(width: 562, height: 604),
-        view: NSHostingView(rootView: SettingsView(m: m)))
+        view: NSHostingView(rootView: SettingsView(m: m, input: input)))
     }
     settingsWindow?.makeKeyAndOrderFront(nil)
   }
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
     if sender == settingsWindow {
-      m.listening = nil
+      input.listening = nil
+      input.monitor.watching = false
       frames.remember(sender)
       settingsWindow = nil
     }
@@ -263,10 +278,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
   }
   func windowDidResize(_ notification: Notification) { windowDidMove(notification) }
 
-  func applicationDidBecomeActive(_ notification: Notification) { play.activeChanged() }
+  func applicationDidBecomeActive(_ notification: Notification) {
+    play.activeChanged()
+    m.reloadIfStale()
+  }
   func applicationDidResignActive(_ notification: Notification) {
     play.activeChanged()
-    releaseInput()
+    input.release()
   }
 
   func applicationDidChangeScreenParameters(_ notification: Notification) {
@@ -369,65 +387,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
       _ = session.shutdown(discard: true)
     }
     play.end()
-    releaseInput()
+    input.release()
     self.session = nil
     game = nil
     prefs.removeObject(forKey: "playing")
     showLibrary()
   }
 
-  private func releaseInput() {
-    keyboard.removeAll()
-    folioSetTouch(-1, -1)
-  }
-
-  // MARK: Keyboard
+  // MARK: Keyboard and controller navigation
 
   private func key(_ e: NSEvent) -> NSEvent? {
     guard let w = NSApp.keyWindow else { return e }
-    if e.keyCode == 53 && e.type == .keyDown {
-      if play.isFullscreen(w) {
+    let down = e.type == .keyDown
+    if e.keyCode == 53 && down {
+      if input.listening != nil {
+        input.listening = nil
+      } else if play.isFullscreen(w) {
         play.toggleFullscreen(w)
-      } else if w == main {
+      } else if w == main, m.detail != nil {
         m.detail = nil
       } else {
-        m.listening = nil
+        return e
       }
       return nil
     }
     if e.modifierFlags.contains(.command) { return e }
-    if play.windows.contains(w) {
-      let map: [UInt16: Int] = [
-        6: 0, 7: 1, 49: 2, 36: 3, 124: 4, 123: 5, 126: 6, 125: 7, 14: 8, 12: 9, 0: 10, 1: 11, 2: 12,
-        3: 13,
-      ]
-      if let k = map[e.keyCode] {
-        if e.type == .keyDown { keyboard.insert(k) } else { keyboard.remove(k) }
-        return nil
+    if input.key(e.keyCode, down: down) { return nil }
+    if w == main, down, m.onboarded, !(w.firstResponder is NSTextView), let g = m.selected {
+      switch e.keyCode {
+      case 36: play(g)
+      case 49: m.detail = g
+      case 123: m.move(by: -1)
+      case 124: m.move(by: 1)
+      case 125: m.move(by: m.columns(width: main.frame.width))
+      case 126: m.move(by: -m.columns(width: main.frame.width))
+      default: return e
       }
-    } else if w == main, e.type == .keyDown, !(w.firstResponder is NSTextView), let g = m.selected {
-      if e.keyCode == 36 {
-        play(g)
-        return nil
-      }
-      if e.keyCode == 49 {
-        m.detail = g
-        return nil
-      }
-      if let i = m.results.firstIndex(of: g), [123, 124, 125, 126].contains(e.keyCode) {
-        let cols =
-          prefs.bool(forKey: "list")
-          ? 1
-          : max(
-            1,
-            Int(
-              (main.frame.width - 34)
-                / ((prefs.double(forKey: "tile") == 0 ? 158 : prefs.double(forKey: "tile")) + 18)))
-        let delta = [123: -1, 124: 1, 125: cols, 126: -cols][Int(e.keyCode)]!
-        m.selected = m.results[max(0, min(i + delta, m.results.count - 1))]
-        return nil
-      }
+      return nil
     }
     return e
+  }
+
+  /// Controller buttons pressed while the library has focus.
+  private func navigate(_ pressed: Set<Control>) {
+    guard main.isKeyWindow, m.onboarded, let g = m.selected else { return }
+    if pressed.contains(.a) {
+      play(g)
+    } else if pressed.contains(.b) {
+      m.detail = nil
+    } else if pressed.contains(.right) {
+      m.move(by: 1)
+    } else if pressed.contains(.left) {
+      m.move(by: -1)
+    } else if pressed.contains(.down) {
+      m.move(by: m.columns(width: main.frame.width))
+    } else if pressed.contains(.up) {
+      m.move(by: -m.columns(width: main.frame.width))
+    }
   }
 }
