@@ -142,7 +142,9 @@ final class PlayWindows: NSObject, NSWindowDelegate {
     } else if let screen = window.screen ?? NSScreen.main {
       frames.remember(window)
       windowed[key] = window.frame
-      window.styleMask = [.borderless]
+      // Still resizable, so a tiling window manager that owns the window's
+      // geometry can fit it to its tile instead of fighting over the frame.
+      window.styleMask = [.borderless, .resizable]
       window.setFrame(screen.frame, display: true)
       raise(window)
     }
