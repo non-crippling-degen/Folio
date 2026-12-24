@@ -15,6 +15,13 @@ cp Resources/Folio.icns "$app/Contents/Resources/"
 cp LICENSE "$app/Contents/Resources/"
 cp Sources/FolioCore/vendor/LICENSE "$app/Contents/Resources/Libretro-MIT.txt"
 cp THIRD_PARTY_NOTICES.md "$app/Contents/Resources/"
+# MoltenVK runs the 3DS core's Vulkan renderer on Metal. Without it Folio
+# still works, drawing 3DS games in software.
+mkdir "$app/Contents/Frameworks"
+cp "$(Scripts/fetch-moltenvk.sh)" "$app/Contents/Frameworks/libMoltenVK.dylib"
+chmod u+w "$app/Contents/Frameworks/libMoltenVK.dylib"
+cp Resources/Apache-2.0.txt "$app/Contents/Resources/"
+codesign -fs - --options runtime "$app/Contents/Frameworks/libMoltenVK.dylib"
 # The hardened runtime is what a notarized release runs under, so local
 # builds use it too and release-only failures show up early.
 codesign -fs - --options runtime --entitlements Resources/Folio.entitlements "$app"

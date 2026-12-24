@@ -8,7 +8,8 @@ enum Migration {
   static let current = 2
 
   static func run() {
-    prefs.register(defaults: ["boxArt": true, "tile": 158.0, "gap": 0])
+    prefs.register(
+      defaults: ["boxArt": true, "tile": 158.0, "gap": 0, "hardware": true, "scale": 1])
     let from = prefs.integer(forKey: "dataVersion")
     if from < 1 { moveCores() }
     if from < 2 { buildLibrary() }

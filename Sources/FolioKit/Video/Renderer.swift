@@ -55,7 +55,9 @@ final class Renderer {
 /// The host keeps a few frame buffers in page-aligned memory. Each is wrapped
 /// in a texture that shares that memory, so a frame goes from the core to the
 /// GPU with the single copy the host makes when it cuts the core's frame into
-/// screens. Main thread only.
+/// screens. A core that renders with Vulkan fills textures of the host's
+/// instead, at its internal resolution, and those are used as they are. Main
+/// thread only.
 final class FrameSource {
   let sizes: [CGSize]
   /// `[buffer][screen]`, sharing memory with the host.
@@ -64,6 +66,7 @@ final class FrameSource {
   /// refilled when a new frame arrives.
   private var copies = [MTLTexture]()
   private var copied: Int32 = -1
+  private var askedHost = false
 
   init?(system: System) {
     guard let device = Renderer.shared.device else { return nil }
@@ -108,6 +111,20 @@ final class FrameSource {
   func latest() -> (serial: Int32, textures: [MTLTexture])? {
     let buffer = folioVideoAcquire()
     guard buffer >= 0 else { return nil }
+    if !askedHost {
+      // The host makes all of a game's textures before it publishes the
+      // first frame, and they live until the game closes. Taking them once,
+      // here, keeps them alive for as long as a view may draw them.
+      askedHost = true
+      let drawn = (0..<FOLIO_VIDEO_BUFFERS).map { buffer in
+        sizes.indices.compactMap { screen in
+          folioVideoTexture(buffer, Int32(screen)).map {
+            Unmanaged<AnyObject>.fromOpaque($0).takeUnretainedValue() as! MTLTexture
+          }
+        }
+      }
+      if drawn.allSatisfy({ $0.count == sizes.count }) { shared = drawn }
+    }
     if !shared.isEmpty { return (buffer, shared[Int(buffer)]) }
     if buffer != copied {
       for (screen, texture) in copies.enumerated() {

@@ -222,7 +222,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     for window in play.windows {
       window.title =
         window.title.components(separatedBy: "  |  ")[0]
-        + String(format: "  |  %.1f FPS · %llu audio underruns", rate, folioAudioUnderruns())
+        + String(
+          format: "  |  %.1f FPS · %@ · %llu audio underruns", rate, session?.renderer ?? "",
+          folioAudioUnderruns())
     }
     statsFrames = frames
     statsTime = now

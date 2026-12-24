@@ -73,6 +73,8 @@ struct SettingsView: View {
   @AppStorage("smooth") var smooth = false
   @AppStorage("swap") var swap = false
   @AppStorage("gap") var gap = 0
+  @AppStorage("hardware") var hardware = true
+  @AppStorage("scale") var scale = 1
   @AppStorage("startFullscreen") var startFullscreen = false
   @AppStorage("tile") var tile = 158.0
   @AppStorage("boxArt") var boxArt = true
@@ -141,6 +143,23 @@ struct SettingsView: View {
       Toggle("Smooth pixels", isOn: $smooth)
       Text("Off keeps pixels sharp. On blends neighbouring pixels.").font(.caption)
         .foregroundStyle(.secondary)
+      Divider()
+      Text("Nintendo 3DS").font(.title2.bold())
+      Toggle("Draw with the graphics card", isOn: $hardware).disabled(Paths.moltenVK == nil)
+      Picker("Internal resolution", selection: $scale) {
+        ForEach(1...(System.threeDS.core.hardware?.maxScale ?? 1), id: \.self) { scale in
+          // Verbatim, so that 1200 is not written 1,200.
+          Text(
+            verbatim: scale == 1
+              ? "Native, 400 × 240" : "\(scale)x, \(400 * scale) × \(240 * scale)"
+          ).tag(scale)
+        }
+      }.disabled(!hardware || Paths.moltenVK == nil).frame(maxWidth: 360)
+      Text(
+        Paths.moltenVK == nil
+          ? "This copy of Folio has no MoltenVK, so 3DS games are drawn by the processor."
+          : "Uses the core's Vulkan renderer, which is far faster than drawing with the processor and can draw above the console's resolution. If Vulkan cannot start, Folio says so and draws with the processor. Changes apply to the next game you start."
+      ).font(.caption).foregroundStyle(.secondary)
       Divider()
       Text("Windows").font(.title2.bold())
       Toggle("Start games in fullscreen", isOn: $startFullscreen)

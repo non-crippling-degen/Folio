@@ -88,9 +88,14 @@ final class ScreenView: MTKView {
     else { return }
     if let frame = source.latest() {
       encoder.setRenderPipelineState(pipeline)
-      encoder.setFragmentSamplerState(
-        prefs.bool(forKey: "smooth") ? renderer.linear : renderer.nearest, index: 0)
+      let smooth = prefs.bool(forKey: "smooth")
       for (screen, rect) in frames {
+        // A picture drawn above native resolution and shown smaller than it
+        // was drawn would shimmer if pixels were skipped.
+        let width = frame.textures[screen].width
+        let shrunk = width > Int(source.sizes[screen].width) && CGFloat(width) > rect.width
+        encoder.setFragmentSamplerState(
+          smooth || shrunk ? renderer.linear : renderer.nearest, index: 0)
         encoder.setViewport(
           MTLViewport(
             originX: rect.minX, originY: rect.minY, width: rect.width, height: rect.height,

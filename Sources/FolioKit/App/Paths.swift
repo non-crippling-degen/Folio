@@ -30,4 +30,13 @@ enum Paths {
     user(.libraryDirectory).appendingPathComponent("Logs/Folio", isDirectory: true))
   static let coreLog = logs.appendingPathComponent("Core.log")
   static let library = support.appendingPathComponent("Library.json")
+  /// MoltenVK, which lets a core that renders with Vulkan run on Metal. The
+  /// app carries it in its Frameworks folder. FOLIO_MOLTENVK names another
+  /// copy, and a build without one, such as `swift run`, uses Homebrew's.
+  /// nil when there is none, and such cores then render in software.
+  static let moltenVK: URL? = [
+    ProcessInfo.processInfo.environment["FOLIO_MOLTENVK"].map { URL(fileURLWithPath: $0) },
+    Bundle.main.privateFrameworksURL?.appendingPathComponent("libMoltenVK.dylib"),
+    URL(fileURLWithPath: "/opt/homebrew/lib/libMoltenVK.dylib"),
+  ].compactMap { $0 }.first { files.fileExists(atPath: $0.path) }
 }

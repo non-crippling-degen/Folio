@@ -16,6 +16,11 @@ final class Session {
   /// Called on the main thread when the game stops by itself. The message is
   /// nil when the reason is a save that could not be written.
   var onHalt: ((String?) -> Void)?
+  /// How the core is drawing, for the performance readout. Set by the time
+  /// `boot` reports.
+  private(set) var renderer = "Software"
+  /// Why the game is drawn in software although Vulkan was wanted.
+  private(set) var fallback: String?
 
   private let audio = AudioOutput()
   private let gate = NSCondition()
@@ -92,9 +97,36 @@ final class Session {
     do { try audio.start(sampleRate: folioSampleRate()) } catch {
       app.m.failure = "Sound is unavailable. \(error.localizedDescription)"
     }
+    if let fallback {
+      app.m.failure =
+        "Vulkan rendering could not start, so this game is using the slower software renderer.\n\n\(fallback)"
+    }
   }
 
+  /// Opens the game with the core's Vulkan renderer when the core has one,
+  /// the user wants it and MoltenVK is present. If that fails for any reason
+  /// the game is opened again in software, which also reports a game the core
+  /// cannot load at all.
   private func open() -> String? {
+    let core = game.system.core
+    guard let hardware = core.hardware, prefs.bool(forKey: "hardware"),
+      let library = Paths.moltenVK
+    else { return open(core.options, vulkan: nil) }
+    let scale = min(max(prefs.integer(forKey: "scale"), 1), hardware.maxScale)
+    var options = core.options.merging(hardware.options) { $1 }
+    options[hardware.scale] = String(scale)
+    guard let failure = open(options, vulkan: library) else {
+      renderer = "Vulkan \(scale)x"
+      return nil
+    }
+    log.notice("Vulkan rendering failed, trying software. \(failure, privacy: .public)")
+    let second = open(core.options, vulkan: nil)
+    // The last paragraph is what the core or the host said went wrong.
+    if second == nil { fallback = failure.components(separatedBy: "\n\n").last }
+    return second
+  }
+
+  private func open(_ settings: [String: String], vulkan: URL?) -> String? {
     let core = game.system.core
     for (name, value) in core.environment { setenv(name, value, 1) }
     var owned = [UnsafeMutablePointer<CChar>]()
@@ -103,7 +135,7 @@ final class Session {
       owned.append(strdup(string))
       return UnsafePointer(owned.last!)
     }
-    let pairs = core.options.flatMap { [$0.key, $0.value] }
+    let pairs = settings.flatMap { [$0.key, $0.value] }
     let options = UnsafeMutablePointer<UnsafePointer<CChar>?>.allocate(capacity: pairs.count + 1)
     defer { options.deallocate() }
     for (i, text) in pairs.enumerated() { options[i] = c(text) }
@@ -124,6 +156,7 @@ final class Session {
     config.screens.0 = core.screens[0]
     if core.screens.count > 1 { config.screens.1 = core.screens[1] }
     config.touchScreen = core.touchScreen
+    config.vulkanLibrary = vulkan.map { c($0.path) }
     return folioOpen(&config).map { String(cString: $0) }
   }
 

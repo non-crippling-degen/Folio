@@ -22,6 +22,10 @@ struct CoreProfile {
   /// saves in its own directory.
   let hostManagedSave: Bool
   let options: [String: String]
+  /// For a core Folio can run with its Vulkan renderer: the options that
+  /// select it in place of those in `options`, and the option that holds the
+  /// internal resolution as a whole multiple of native, up to `maxScale`.
+  let hardware: (options: [String: String], scale: String, maxScale: Int)?
   /// Environment variables set before the core loads.
   let environment: [String: String]
 
@@ -83,6 +87,7 @@ enum System: String, CaseIterable, Codable {
       "melonds_network_mode": "disabled",
       "melonds_mic_input": "silence",
     ],
+    hardware: nil,
     // Makes problems such as an encrypted ROM fail the load with a message
     // instead of drawing an error screen Folio cannot tell from a game.
     environment: ["MELONDSDS_SKIP_ERROR_SCREEN": "1"])
@@ -96,9 +101,9 @@ enum System: String, CaseIterable, Codable {
     ],
     touchScreen: 1, hostManagedSave: false,
     options: [
-      // The macOS build has no OpenGL renderer, and its Vulkan renderer needs
-      // a Vulkan host. Any value other than "Software" selects Vulkan and
-      // then fails to load.
+      // The macOS build has no OpenGL renderer. Any value other than
+      // "Software" selects Vulkan, and the load then fails unless the host
+      // provides it. `hardware` below is what a session uses when it can.
       "citra_graphics_api": "Software",
       "citra_layout_option": "default",
       "citra_swap_screen": "Top",
@@ -112,5 +117,6 @@ enum System: String, CaseIterable, Codable {
       "citra_enable_motion": "disabled",
       "citra_input_type": "none",
     ],
+    hardware: (["citra_graphics_api": "Vulkan"], "citra_resolution_factor", 10),
     environment: [:])
 }
