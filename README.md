@@ -112,9 +112,11 @@ the same game in two emulators at once.
 
 ## Limits
 
-- Both cores use software rendering. DS games run at full speed with a wide
-  margin. Demanding 3DS games will be slow until Folio can host Azahar's
-  Vulkan renderer. See `docs/CORES.md`.
+- 3DS games are drawn by the graphics card, through Azahar's Vulkan renderer
+  and MoltenVK, at up to ten times the console's resolution. This has been
+  checked with a test picture and not yet with a commercial game. Settings >
+  Display switches to the slower software renderer. DS games are drawn in
+  software and run at full speed with a wide margin. See `docs/CORES.md`.
 - No save states, fast forward, cheats, microphone, DSi mode, local wireless
   or online play.
 - Core downloads use HTTPS but are not pinned to a digest. Install only cores
@@ -131,6 +133,10 @@ Scripts/build-app.sh    # builds Folio.app and Folio.zip
 Scripts/test.sh         # builds everything and runs the tests
 ```
 
+The first `build-app.sh` downloads MoltenVK 1.4.2 from its GitHub release,
+about 60 MB, checks it against a pinned SHA-256 and keeps it in `.build`. To
+use a copy you already have, set `FOLIO_MOLTENVK` to its `libMoltenVK.dylib`.
+
 The tests need no cores or games. They drive the host through a stub core
 built from `Tests/StubCore`.
 
@@ -144,7 +150,12 @@ swift build -c release --product folio-bench
 
 It reports emulation speed and frame times. Given a save path it uses that
 file as the app would, so point it at a copy. Given a picture path it writes
-the last frame of both screens.
+the last frame of both screens. With `FOLIO_MOLTENVK` set, the 3DS core draws
+with Vulkan.
+
+`Tools/test-pattern/build.sh` builds a small 3DS program that draws a known
+picture on both screens and marks where the touch screen is pressed. It needs
+only Xcode, and gives the 3DS side something to be checked against.
 
 ## Documentation
 

@@ -53,7 +53,7 @@ Status: **Fixed** means changed and checked as described under
 | M12 | `Bridge.cpp`: the game was read into memory and kept for the whole session even though melonDS DS copies it. | The buffer is freed after load. | Fixed |
 | M13 | `Library.swift`: cover images were decoded at full size on the main thread while scrolling. | Thumbnails are decoded off the main thread and cached in memory. | Fixed |
 | M14 | Core downloads over HTTPS are not pinned to a digest. | Open. The build server publishes no signed digests. Folio checks the host, the architecture and re-signs locally. A user can install a core they built instead. | Open |
-| M15 | Software rendering only. Azahar's software renderer is too slow for demanding 3DS games. | Open. See the hardware rendering evaluation in `docs/CORES.md`. | Open |
+| M15 | Software rendering only. Azahar's software renderer is too slow for demanding 3DS games. | The host serves Azahar's Vulkan renderer through MoltenVK and shows its frames as Metal textures without reading them back, at 1 to 10 times native resolution. Software remains, by choice in Settings and automatically when Vulkan cannot start. See `docs/CORES.md`. | Built. Checked with a test picture, not yet with a game, see below. |
 
 ## Low
 
@@ -114,11 +114,36 @@ display, macOS 27.
   fullscreen, and stop. Idle CPU with the library open: 0.0 percent.
 - Both cores reject a corrupt file with their own message and leave the app
   usable.
+- Hardware rendering, with Azahar 2127.1.1, MoltenVK 1.4.2 from Homebrew and
+  `Tools/test-pattern`, a homebrew program written for the purpose that
+  draws a picture whose every pixel is known:
+  - `folio-bench` read both screens back from the Metal textures. At native
+    resolution and at 3x every pixel of the fixed part of the picture
+    matched, on both screens. A screen cut one pixel off would have lost its
+    outline.
+  - With the stylus held on four pixels of the touch screen, two of them
+    corners, the program marked exactly that pixel at 1x, 2x and 5x.
+  - In the app, all six layouts showed both screens the right way round and
+    in the right place at 60.0 FPS with 0 audio underruns. A click on the
+    touch screen at 3x was marked under the pointer.
+  - With the setting off the game ran in software. With `FOLIO_MOLTENVK`
+    pointing at a file that is not a library, the game started in software
+    and Folio said why.
+  - Starting, stopping and starting the same game again with Vulkan in one
+    run of the app worked.
+  - A DS game, a copy with no save, ran in the app as before, and
+    `folio-bench` measured melonDS DS at 916 fps afterwards.
+  - Frame times are in `docs/CORES.md`.
 
 Not verified:
 
-- Any 3DS game. No 3DS content was available. Only core loading and the
-  failed-load path were exercised with Azahar.
+- Any commercial 3DS game, with either renderer. The test picture is drawn
+  by the processor into the framebuffer, so it exercises everything between
+  the core's output image and the screen but none of the core's 3D drawing,
+  and it says nothing about how much faster a real game is with Vulkan.
+- The MoltenVK release the build fetches. Everything above ran with the 1.4.2
+  that Homebrew installs, through `FOLIO_MOLTENVK`. `Scripts/fetch-moltenvk.sh`
+  itself has not been run.
 - Controller and keyboard presses reaching a game through the window. A
   controller was detected and its bindings shown, and the host's input path is
   tested, but nobody pressed a button.

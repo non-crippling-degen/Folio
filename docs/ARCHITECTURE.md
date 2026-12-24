@@ -12,6 +12,7 @@ process and presents their output with Metal. It runs one game at a time.
 | `Folio` | `Sources/Folio` | The executable. Four lines. |
 | `folio-bench` | `Tools/folio-bench` | Headless benchmark and smoke test for the host with a real core. |
 | `StubCore` | `Tests/StubCore` | A deterministic fake Libretro core the host tests load. |
+| | `Tools/test-pattern` | A 3DS homebrew program that draws a known picture, built with Xcode's clang alone. |
 
 Inside `FolioKit`:
 
@@ -29,8 +30,9 @@ Inside `FolioKit`:
 Core-specific behaviour is confined to the two `CoreProfile` values in
 `Emulation/System.swift`: the core's file, its options, the frame it draws and
 where each console screen sits in that frame. Adding a core that draws a
-software frame means adding a profile. The host and the rest of the frontend
-are generic.
+software frame, or one that draws with Vulkan the way Azahar does, means
+adding a profile. The host and the rest of the frontend are generic.
+`FolioCore/Vulkan.cpp` is the part of the host that serves a Vulkan core.
 
 ## Threads
 
@@ -38,7 +40,8 @@ Four threads matter. They share no locks on any path that runs per frame.
 
 **Emulation thread** (`Folio.Core`, created by `Session`). Loads the core, runs
 every frame and unloads it. Every call into a core happens here, from
-`retro_init` to `retro_deinit`. This is a requirement and not a preference:
+`retro_init` to `retro_deinit`, including the Vulkan device negotiation and
+`context_reset`. This is a requirement and not a preference:
 on Apple Silicon a JIT toggles write protection of its code pages per thread
 with `pthread_jit_write_protect_np`, so a core that is initialised on one
 thread and run on another crashes. A dispatch queue does not guarantee a
@@ -47,7 +50,8 @@ scheduling policy so it wakes on time, see Pacing.
 
 **Main thread.** UI, windows, input, and drawing. It talks to the host only
 through atomics: `folioSetButtons`, `folioSetSticks`, `folioSetTouch` and
-`folioVideoAcquire`.
+`folioVideoAcquire`. It also reads, once per game, the textures a Vulkan core
+draws into.
 
 **Audio render thread** (owned by AVAudioEngine). Calls `folioAudioRead`,
 which reads the lock-free ring buffer and never blocks.
@@ -83,6 +87,17 @@ interface says so.
 A view takes the newest buffer and holds it until it takes the next. The
 rotation is sized so the core always has a buffer no view is holding. Nothing
 is allocated per frame, and emulation never waits for a display.
+
+A core that draws with Vulkan changes steps 1, 2 and 4 and nothing else. It
+hands the host an image on the GPU. The host copies each screen out of it, on
+the GPU, into one image per screen from the same rotation of four, waits for
+the copy, and publishes the buffer index as before. Those images are Metal
+textures as well, exported through MoltenVK, and `FrameSource` hands them to
+the views in place of the textures that share CPU memory. They are as large
+as the core's internal resolution, while layout and touch keep working in
+native pixels. A view samples them with smoothing whenever it shows them
+smaller than they were drawn. `docs/CORES.md` explains the copy and the
+wait.
 
 ## Pacing
 
@@ -205,9 +220,12 @@ which cores treat as unsupported.
 | `GET_CURRENT_SOFTWARE_FRAMEBUFFER` | A buffer of the reference frame size |
 | `SET_SYSTEM_AV_INFO` | Updates the frame and sample rates |
 | `SHUTDOWN` | Stops the session |
+| `SET_HW_RENDER` | Accepted for Vulkan when a Vulkan library was given and loads. Refused otherwise, and always for OpenGL. |
+| `SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE` | Kept, if it is the Vulkan one. Version 1 is used. |
+| `GET_HW_RENDER_INTERFACE` | The Vulkan interface, once the device exists |
 | `SET_GEOMETRY`, `SET_INPUT_DESCRIPTORS`, `SET_CONTROLLER_INFO`, `SET_SUPPORT_NO_GAME`, `SET_PERFORMANCE_LEVEL`, `SET_CORE_OPTIONS_DISPLAY`, `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK`, `SET_SUPPORT_ACHIEVEMENTS`, `SET_SERIALIZATION_QUIRKS`, `SET_MINIMUM_AUDIO_LATENCY` | Accepted, nothing to do |
 
-Deliberately unsupported: `SET_HW_RENDER` (see `docs/CORES.md`),
+Deliberately unsupported: OpenGL contexts (see `docs/CORES.md`),
 `SET_MEMORY_MAPS` (only cheats and achievements use it), the message
 interface extension (melonDS DS sends a status message every frame when it is
 available), rumble, sensors, the microphone, disk control and save states.
@@ -257,11 +275,13 @@ What it costs:
 - XPC services are designed for bundled, sandboxed helpers. A re-exec of the
   main binary with shared memory fits better than `NSXPCConnection`.
 
-Why not now: the choice of transport depends on hardware rendering. A Vulkan
-or OpenGL core renders on the GPU, and its frames would cross the process
-boundary as an `IOSurface`, a different design from sharing a CPU buffer.
-Building isolation for the software path first would mean building it twice.
-The in-process mitigation is described in `docs/AUDIT.md`, finding C1.
+Why not yet: there are now two kinds of frame to carry. Software frames are
+CPU buffers. Frames from a Vulkan core are Metal textures that belong to the
+process that made them, so a helper would have to draw into `IOSurface`s,
+which `VK_EXT_metal_objects` can import, and the app would wrap the same
+surfaces as textures. That is a contained change to `Vulkan.cpp` and
+`FrameSource`, but it has not been built or measured. The in-process
+mitigation is described in `docs/AUDIT.md`, finding C1.
 
 ## Data on disk
 
@@ -274,6 +294,7 @@ The in-process mitigation is described in `docs/AUDIT.md`, finding C1.
 | `~/Library/Application Support/Folio/melonDS DS`, `Azahar` | Each core's own data |
 | `~/Library/Caches/Folio/BoxArt` | Downloaded box art, safe to delete |
 | `~/Library/Logs/Folio/Core.log` | Log of the most recent game |
+| `Folio.app/Contents/Frameworks/libMoltenVK.dylib` | MoltenVK, for the 3DS core's Vulkan renderer |
 | Preferences, `local.folio.player` | Settings, bindings and window frames |
 
 `App/Migration.swift` holds a data version and one step per change in stored
